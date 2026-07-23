@@ -1,0 +1,38 @@
+{
+  "cloud-gateway": {
+    "kind": "CLOUD RUN SERVICE",
+    "name": "api-gateway-service",
+    "cpu": "22%",
+    "cpuPct": 22,
+    "mem": "340 MB",
+    "instances": "2",
+    "traffic": "100% stable build",
+    "trend": "Nominal",
+    "x": 900,
+    "y": 100
+  },
+  "cloud-router": {
+    "kind": "CLOUD RUN SERVICE",
+    "name": "worker-router-service",
+    "cpu": "41%",
+    "cpuPct": 41,
+    "mem": "512 MB",
+    "instances": "3",
+    "traffic": "90% stable / 10% canary",
+    "trend": "Nominal",
+    "x": 900,
+    "y": 300
+  },
+  "cloud-reply": {
+    "kind": "CLOUD RUN SERVICE",
+    "name": "worker-reply-service",
+    "cpu": "18%",
+    "cpuPct": 18,
+    "mem": "480 MB",
+    "instances": "2",
+    "traffic": "100% stable build",
+    "trend": "Nominal",
+    "x": 900,
+    "y": 500
+  }
+}

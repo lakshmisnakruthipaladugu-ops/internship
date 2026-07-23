@@ -1,0 +1,35 @@
+{
+  "agent-spam": {
+    "kind": "AI AGENT",
+    "name": "Spam Triage Agent",
+    "state": "idle",
+    "tokens": "12,400 / 50,000",
+    "tokenPct": 25,
+    "cost": "$0.62",
+    "prompt": "Waiting for next inbound ticket batch.",
+    "x": 500,
+    "y": 100
+  },
+  "agent-router": {
+    "kind": "AI AGENT",
+    "name": "Ticket Router Agent",
+    "state": "exec",
+    "tokens": "31,200 / 50,000",
+    "tokenPct": 62,
+    "cost": "$1.87",
+    "prompt": "Classifying 14 new tickets by urgency and routing to queues.",
+    "x": 500,
+    "y": 300
+  },
+  "agent-email": {
+    "kind": "AI AGENT",
+    "name": "Email Reply Agent",
+    "state": "idle",
+    "tokens": "9,800 / 50,000",
+    "tokenPct": 20,
+    "cost": "$0.44",
+    "prompt": "Drafting reply for ticket #4471.",
+    "x": 500,
+    "y": 500
+  }
+}

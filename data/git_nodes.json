@@ -1,0 +1,26 @@
+{
+  "repo-frontend": {
+    "kind": "GIT REPOSITORY",
+    "name": "support-frontend",
+    "branch": "feature-email-agent",
+    "branches": ["main", "feature-email-agent", "feature-routing-ui"],
+    "lastCommit": "fix: retry timeout in draft composer",
+    "author": "Claude Agent",
+    "time": "4 min ago",
+    "filesChanged": 3,
+    "x": 100,
+    "y": 480
+  },
+  "repo-backend": {
+    "kind": "GIT REPOSITORY",
+    "name": "support-backend",
+    "branch": "main",
+    "branches": ["main", "feature-spam-model"],
+    "lastCommit": "feat: add ticket routing queue",
+    "author": "Human Developer",
+    "time": "22 min ago",
+    "filesChanged": 7,
+    "x": 100,
+    "y": 180
+  }
+}

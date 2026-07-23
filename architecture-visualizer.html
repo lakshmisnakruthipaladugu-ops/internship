@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>System Architecture Live Visualizer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+
+/* ============================================================
+   COLOR + TYPE SYSTEM
+   (If you want to change any color scheme-wide, change it here
+   once and it updates everywhere. These are called "CSS variables".)
+   ============================================================ */
+:root{
+  --bg:            #0B0E14;   /* page background - near black */
+  --panel:         #12161F;   /* card / panel background */
+  --panel-2:       #171C28;   /* slightly lighter panel */
+  --line:          #262C3A;   /* borders / grid lines */
+  --text-1:        #E8EAF0;   /* main text */
+  --text-2:        #838DA3;   /* secondary / muted text */
+  --status-idle:   #34D399;   /* green  = healthy / idle */
+  --status-exec:   #4C8DFF;   /* blue   = actively working */
+  --status-error:  #FF5566;   /* red    = broken / error loop */
+  --accent:        #F5C244;   /* amber  = used sparingly, for the one signature moment */
+  --radius: 10px;
+}
+
+*{ box-sizing:border-box; }
+html,body{ margin:0; padding:0; }
+body{
+  background:var(--bg);
+  color:var(--text-1);
+  font-family:'Space Grotesk', sans-serif;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+.mono{ font-family:'JetBrains Mono', monospace; }
+
+/* ============================================================
+   TOP BAR
+   ============================================================ */
+.topbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:16px 24px;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg, #0D101A, #0B0E14);
+}
+.brand{ display:flex; align-items:center; gap:10px; }
+.brand .dot{
+  width:10px; height:10px; border-radius:50%;
+  background:var(--status-idle);
+  box-shadow:0 0 8px var(--status-idle);
+}
+.brand h1{ font-size:15px; margin:0; letter-spacing:0.02em; font-weight:600;}
+.brand span{ color:var(--text-2); font-size:12px; }
+
+.controls{ display:flex; gap:10px; align-items:center; }
+.btn{
+  background:var(--panel-2);
+  border:1px solid var(--line);
+  color:var(--text-1);
+  padding:8px 14px;
+  border-radius:8px;
+  font-family:inherit;
+  font-size:12.5px;
+  cursor:pointer;
+  transition:all .15s ease;
+}
+.btn:hover{ border-color:#3a4256; background:#1c2130; }
+.btn.active{ background:var(--status-exec); border-color:var(--status-exec); color:#08101f; font-weight:600; }
+.btn.danger{ background:transparent; border-color:var(--status-error); color:var(--status-error); }
+.btn.danger:hover{ background:rgba(255,85,102,0.12); }
+.btn.reset{ border-color:var(--line); }
+
+/* ============================================================
+   INCIDENT BANNER (only shown during the error scenario)
+   ============================================================ */
+.banner{
+  max-height:0;
+  overflow:hidden;
+  background:linear-gradient(90deg, rgba(255,85,102,0.16), rgba(255,85,102,0.03));
+  border-bottom:1px solid rgba(255,85,102,0.35);
+  transition:max-height .35s ease;
+}
+.banner.show{ max-height:60px; }
+.banner-inner{
+  padding:12px 24px;
+  display:flex; align-items:center; gap:10px;
+  font-size:13px;
+  color:#ffc9cf;
+}
+.banner-inner b{ color:var(--status-error); }
+
+/* ============================================================
+   MAIN LAYOUT: canvas (left) + slide panel (right)
+   ============================================================ */
+.main{ display:flex; height:calc(100vh - 60px); position:relative; }
+.canvas-wrap{
+  flex:1;
+  position:relative;
+  overflow:hidden;
+}
+.column-labels{
+  display:flex;
+  justify-content:space-between;
+  padding:18px 60px 0 60px;
+  color:var(--text-2);
+  font-size:11px;
+  letter-spacing:0.12em;
+  text-transform:uppercase;
+}
+
+svg.lines{ position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; }
+
+.node{
+  position:absolute;
+  width:190px;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:12px 14px;
+  cursor:pointer;
+  transition:border-color .2s ease, transform .15s ease, box-shadow .2s ease;
+}
+.node:hover{ transform:translateY(-2px); border-color:#3d4457; }
+.node .title{ font-size:12.5px; font-weight:600; margin-bottom:4px; }
+.node .sub{ font-size:11px; color:var(--text-2); }
+.node .status-row{ display:flex; align-items:center; gap:6px; margin-top:8px; }
+.status-chip{
+  font-size:10px; padding:2px 7px; border-radius:20px;
+  font-family:'JetBrains Mono', monospace; letter-spacing:0.03em;
+}
+.status-chip.idle{ background:rgba(52,211,153,0.14); color:var(--status-idle); }
+.status-chip.exec{ background:rgba(76,141,255,0.14); color:var(--status-exec); }
+.status-chip.error{ background:rgba(255,85,102,0.16); color:var(--status-error); }
+
+.node.state-idle{ box-shadow:0 0 0 1px rgba(52,211,153,0.0); }
+.node.state-exec{ border-color:rgba(76,141,255,0.5); }
+.node.state-error{ border-color:var(--status-error); animation:pulseNode 1.1s infinite; }
+
+@keyframes pulseNode{
+  0%,100%{ box-shadow:0 0 0 0 rgba(255,85,102,0.35); }
+  50%{ box-shadow:0 0 0 8px rgba(255,85,102,0); }
+}
+
+/* connection lines */
+.conn{ stroke:var(--line); stroke-width:2; fill:none; }
+.conn.active{ stroke:var(--status-error); stroke-width:2.5; }
+.conn-pulse{
+  fill:var(--status-error);
+  opacity:0;
+}
+.conn-pulse.run{ animation:travel 1.4s linear infinite; }
+@keyframes travel{
+  0%{ opacity:0; }
+  5%{ opacity:1; }
+  95%{ opacity:1; }
+  100%{ opacity:0; }
+}
+
+/* ============================================================
+   SLIDE-IN DETAIL PANEL (Feature 2)
+   ============================================================ */
+.panel{
+  position:absolute;
+  top:0; right:0;
+  width:340px;
+  height:100%;
+  background:var(--panel);
+  border-left:1px solid var(--line);
+  transform:translateX(100%);
+  transition:transform .28s ease;
+  padding:22px;
+  overflow-y:auto;
+}
+.panel.open{ transform:translateX(0); }
+.panel .close{
+  position:absolute; top:16px; right:18px;
+  background:none; border:none; color:var(--text-2);
+  font-size:18px; cursor:pointer;
+}
+.panel h2{ font-size:16px; margin:6px 0 2px 0; }
+.panel .kind{ color:var(--text-2); font-size:11px; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:18px; }
+.metric{ margin-bottom:16px; }
+.metric .label{ font-size:10.5px; color:var(--text-2); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:4px; }
+.metric .value{ font-size:14px; font-family:'JetBrains Mono', monospace; }
+.metric .value.error{ color:var(--status-error); }
+.metric .bar{ height:6px; background:var(--line); border-radius:4px; margin-top:6px; overflow:hidden; }
+.metric .bar-fill{ height:100%; border-radius:4px; background:var(--status-exec); }
+.metric .bar-fill.error{ background:var(--status-error); }
+.prompt-box{
+  background:var(--panel-2); border:1px solid var(--line); border-radius:8px;
+  padding:10px 12px; font-family:'JetBrains Mono', monospace; font-size:11.5px;
+  line-height:1.5; color:#c7cde0;
+}
+
+/* ============================================================
+   BLUEPRINT MODE (Feature 3)
+   ============================================================ */
+.blueprint-hint{
+  position:absolute; top:14px; left:50%; transform:translateX(-50%);
+  background:var(--panel-2); border:1px dashed var(--line);
+  padding:8px 16px; border-radius:8px; font-size:12px; color:var(--text-2);
+  pointer-events:none;
+}
+.draft-node{
+  position:absolute;
+  width:190px;
+  border:1.5px dashed var(--accent);
+  background:rgba(245,194,68,0.06);
+  border-radius:var(--radius);
+  padding:12px 14px;
+}
+.draft-node .title{ font-size:12.5px; font-weight:600; color:var(--accent); }
+.draft-node .sub{ font-size:11px; color:var(--text-2); margin-top:4px; }
+.send-btn{
+  margin-top:10px; width:100%; background:var(--accent); color:#241a04;
+  border:none; padding:6px 0; border-radius:6px; font-weight:600; font-size:11.5px; cursor:pointer;
+}
+.toast{
+  position:absolute; bottom:26px; left:50%; transform:translateX(-50%) translateY(20px);
+  background:var(--panel-2); border:1px solid var(--accent); color:var(--text-1);
+  padding:10px 16px; border-radius:8px; font-size:12.5px;
+  opacity:0; transition:all .25s ease; pointer-events:none;
+}
+.toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+
+.legend{
+  position:absolute; bottom:18px; left:24px;
+  display:flex; gap:16px; font-size:11px; color:var(--text-2);
+}
+.legend .item{ display:flex; align-items:center; gap:6px; }
+.legend .swatch{ width:8px; height:8px; border-radius:50%; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="dot" id="brandDot"></div>
+    <div>
+      <h1>System Architecture Live Visualizer</h1>
+      <span>Customer Support Engine — 2 developers · 3 agents · live mock feed</span>
+    </div>
+  </div>
+  <div class="controls">
+    <button class="btn active" id="modeLive" onclick="setMode('live')">Live Map</button>
+    <button class="btn" id="modeBlueprint" onclick="setMode('blueprint')">Blueprint Mode</button>
+    <button class="btn danger" id="incidentBtn" onclick="toggleIncident()">Simulate Error Loop</button>
+  </div>
+</div>
+
+<div class="banner" id="banner">
+  <div class="banner-inner">
+    ⚠ <b>INCIDENT:</b>&nbsp; Email Reply Agent is stuck in an execution error loop → worker-reply-service is scaling up and burning budget.
+  </div>
+</div>
+
+<div class="main">
+
+  <!-- ===================== LIVE MAP VIEW ===================== -->
+  <div class="canvas-wrap" id="liveView">
+    <div class="column-labels">
+      <span>Git Repositories</span>
+      <span>Active AI Agents</span>
+      <span>Cloud Run Deployments</span>
+    </div>
+
+    <svg class="lines" viewBox="0 0 1000 600" preserveAspectRatio="none" id="linesSvg">
+      <!-- lines + traveling pulse dots are drawn by JS -->
+    </svg>
+
+    <div id="nodesLayer"></div>
+
+    <div class="legend">
+      <div class="item"><div class="swatch" style="background:var(--status-idle)"></div> Idle / Healthy</div>
+      <div class="item"><div class="swatch" style="background:var(--status-exec)"></div> Executing</div>
+      <div class="item"><div class="swatch" style="background:var(--status-error)"></div> Error Loop</div>
+    </div>
+  </div>
+
+  <!-- ===================== BLUEPRINT VIEW ===================== -->
+  <div class="canvas-wrap" id="blueprintView" style="display:none;">
+    <div class="blueprint-hint">Click anywhere on the canvas to sketch a new feature node</div>
+    <svg class="lines" viewBox="0 0 1000 600" preserveAspectRatio="none" id="blueprintSvg"></svg>
+    <div id="blueprintLayer" style="position:absolute; inset:0;" onclick="placeDraftNode(event)"></div>
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <!-- ===================== DETAIL PANEL ===================== -->
+  <div class="panel" id="panel">
+    <button class="close" onclick="closePanel()">✕</button>
+    <div class="kind" id="pKind">—</div>
+    <h2 id="pTitle">—</h2>
+    <div id="pBody"></div>
+  </div>
+
+</div>
+
+<script>
+/* ============================================================
+   MOCK DATA
+   These three objects stand in for git_nodes.json, agent_nodes.json
+   and cloud_run_nodes.json from the brief. In a real product these
+   would come from GitHub's API, an agent-orchestration log, and
+   the cloud provider's monitoring API. Here we hardcode them so the
+   visual behaviour can be demoed without live infrastructure.
+   ============================================================ */
+
+const gitNodes = {
+  'repo-frontend': {
+    kind:'GIT REPOSITORY', name:'support-frontend', branch:'feature-email-agent',
+    lastCommit:'fix: retry timeout in draft composer', author:'Claude Agent',
+    time:'4 min ago', filesChanged: 3, x:100, y:480
+  },
+  'repo-backend': {
+    kind:'GIT REPOSITORY', name:'support-backend', branch:'main',
+    lastCommit:'feat: add ticket routing queue', author:'Human Developer',
+    time:'22 min ago', filesChanged: 7, x:100, y:180
+  }
+};
+
+const agentNodes = {
+  'agent-spam': {
+    kind:'AI AGENT', name:'Spam Triage Agent', state:'idle',
+    tokens:'12,400 / 50,000', tokenPct:25, cost:'$0.62',
+    prompt:'Waiting for next inbound ticket batch.', x:500, y:100
+  },
+  'agent-router': {
+    kind:'AI AGENT', name:'Ticket Router Agent', state:'exec',
+    tokens:'31,200 / 50,000', tokenPct:62, cost:'$1.87',
+    prompt:'Classifying 14 new tickets by urgency and routing to queues.', x:500, y:300
+  },
+  'agent-email': {
+    kind:'AI AGENT', name:'Email Reply Agent', state:'idle',
+    tokens:'9,800 / 50,000', tokenPct:20, cost:'$0.44',
+    prompt:'Drafting reply for ticket #4471.', x:500, y:500,
+    // this node's data flips when the incident is simulated - see errorState below
+  }
+};
+
+// what agent-email + worker-reply-service look like DURING the incident
+const errorState = {
+  agent: {
+    state:'error',
+    tokens:'48,900 / 50,000', tokenPct:98, cost:'$9.41',
+    prompt:'Refactoring email_parser.py to fix unhandled timeout exception — retry 14/∞'
+  },
+  cloud: {
+    cpu:'96%', cpuPct:96, mem:'1.9 GB', instances:'11 (scaling up)',
+    traffic:'100% stable build', trend:'Cost trending +340% vs. 1hr ago'
+  }
+};
+
+const cloudNodes = {
+  'cloud-gateway': {
+    kind:'CLOUD RUN SERVICE', name:'api-gateway-service', cpu:'22%', cpuPct:22,
+    mem:'340 MB', instances:'2', traffic:'100% stable build', trend:'Nominal', x:900, y:100
+  },
+  'cloud-router': {
+    kind:'CLOUD RUN SERVICE', name:'worker-router-service', cpu:'41%', cpuPct:41,
+    mem:'512 MB', instances:'3', traffic:'90% stable / 10% canary', trend:'Nominal', x:900, y:300
+  },
+  'cloud-reply': {
+    kind:'CLOUD RUN SERVICE', name:'worker-reply-service', cpu:'18%', cpuPct:18,
+    mem:'480 MB', instances:'2', traffic:'100% stable build', trend:'Nominal', x:900, y:500
+  }
+};
+
+// which nodes connect to which — this is what draws the lines
+const connections = [
+  ['repo-backend','agent-spam'],
+  ['repo-backend','agent-router'],
+  ['repo-frontend','agent-email'],
+  ['agent-spam','cloud-gateway'],
+  ['agent-router','cloud-router'],
+  ['agent-email','cloud-reply']
+];
+
+let incidentOn = false;
+
+/* ============================================================
+   RENDER: build the node boxes + connection lines from the
+   data above. Runs once on load, and again whenever state changes.
+   ============================================================ */
+function nodePos(id){
+  if(gitNodes[id]) return gitNodes[id];
+  if(agentNodes[id]) return agentNodes[id];
+  if(cloudNodes[id]) return cloudNodes[id];
+}
+
+function render(){
+  const layer = document.getElementById('nodesLayer');
+  layer.innerHTML = '';
+
+  const all = {...gitNodes, ...agentNodes, ...cloudNodes};
+  for(const id in all){
+    const n = all[id];
+    const el = document.createElement('div');
+    el.className = 'node' + (n.state ? ' state-'+n.state : '');
+    el.style.left = (n.x/1000*100) + '%';
+    el.style.top = (n.y/600*100) + '%';
+    el.style.transform = 'translate(-50%,-50%)';
+    el.onclick = () => openPanel(id);
+
+    let statusRow = '';
+    if(n.state){
+      const label = n.state === 'idle' ? 'IDLE' : n.state === 'exec' ? 'EXECUTING' : 'ERROR_LOOP';
+      statusRow = `<div class="status-row"><span class="status-chip ${n.state}">${label}</span></div>`;
+    }
+    el.innerHTML = `<div class="title">${n.name}</div><div class="sub">${n.branch || n.prompt?.slice(0,42)+'…' || n.cpu ? 'CPU '+n.cpu : ''}</div>${statusRow}`;
+    layer.appendChild(el);
+  }
+  drawLines();
+}
+
+function drawLines(){
+  const svg = document.getElementById('linesSvg');
+  svg.innerHTML = '';
+  connections.forEach(([a,b])=>{
+    const p1 = nodePos(a), p2 = nodePos(b);
+    const active = incidentOn && (a==='agent-email' || b==='cloud-reply' || a==='repo-frontend' || b==='agent-email');
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    const midX = (p1.x+p2.x)/2;
+    const d = `M ${p1.x+95} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x-95} ${p2.y}`;
+    path.setAttribute('d', d);
+    path.setAttribute('class', 'conn' + (active ? ' active' : ''));
+    path.setAttribute('id', 'path-'+a+'-'+b);
+    svg.appendChild(path);
+
+    if(active){
+      const dot = document.createElementNS('http://www.w3.org/2000/svg','circle');
+      dot.setAttribute('r','4');
+      dot.setAttribute('class','conn-pulse run');
+      const anim = document.createElementNS('http://www.w3.org/2000/svg','animateMotion');
+      anim.setAttribute('dur','1.4s');
+      anim.setAttribute('repeatCount','indefinite');
+      anim.setAttribute('path', d);
+      dot.appendChild(anim);
+      svg.appendChild(dot);
+    }
+  });
+}
+
+/* ============================================================
+   INCIDENT SIMULATION (the required scenario from the brief)
+   Toggling this button flips agent-email and worker-reply-service
+   into their "broken" state and back, so an interviewer can watch
+   the cascade happen live instead of looking at a static screenshot.
+   ============================================================ */
+function toggleIncident(){
+  incidentOn = !incidentOn;
+  const btn = document.getElementById('incidentBtn');
+  const banner = document.getElementById('banner');
+  const dot = document.getElementById('brandDot');
+
+  if(incidentOn){
+    agentNodes['agent-email'] = {...agentNodes['agent-email'], ...errorState.agent};
+    cloudNodes['cloud-reply'] = {...cloudNodes['cloud-reply'], ...errorState.cloud, state:undefined};
+    cloudNodes['cloud-reply'].name = 'worker-reply-service';
+    btn.textContent = 'Resolve Incident';
+    btn.classList.add('active');
+    banner.classList.add('show');
+    dot.style.background = 'var(--status-error)';
+    dot.style.boxShadow = '0 0 8px var(--status-error)';
+  } else {
+    agentNodes['agent-email'] = {
+      kind:'AI AGENT', name:'Email Reply Agent', state:'idle',
+      tokens:'9,800 / 50,000', tokenPct:20, cost:'$0.44',
+      prompt:'Drafting reply for ticket #4471.', x:500, y:500
+    };
+    cloudNodes['cloud-reply'] = {
+      kind:'CLOUD RUN SERVICE', name:'worker-reply-service', cpu:'18%', cpuPct:18,
+      mem:'480 MB', instances:'2', traffic:'100% stable build', trend:'Nominal', x:900, y:500
+    };
+    btn.textContent = 'Simulate Error Loop';
+    btn.classList.remove('active');
+    banner.classList.remove('show');
+    dot.style.background = 'var(--status-idle)';
+    dot.style.boxShadow = '0 0 8px var(--status-idle)';
+  }
+  render();
+}
+
+/* ============================================================
+   DETAIL PANEL (Feature 2: click a node -> see its live metrics)
+   ============================================================ */
+function openPanel(id){
+  const n = nodePos(id);
+  document.getElementById('pKind').textContent = n.kind;
+  document.getElementById('pTitle').textContent = n.name;
+  let body = '';
+
+  if(n.branch){ // git node
+    body = `
+      <div class="metric"><div class="label">Branch</div><div class="value mono">${n.branch}</div></div>
+      <div class="metric"><div class="label">Last Commit</div><div class="value mono">${n.lastCommit}</div></div>
+      <div class="metric"><div class="label">Author</div><div class="value">${n.author}</div></div>
+      <div class="metric"><div class="label">Timestamp</div><div class="value">${n.time}</div></div>
+      <div class="metric"><div class="label">Files changed (last 60 min)</div><div class="value">${n.filesChanged}</div></div>
+    `;
+  } else if(n.tokens){ // agent node
+    const isErr = n.state === 'error';
+    body = `
+      <div class="metric">
+        <div class="label">State</div>
+        <div class="value ${isErr?'error':''}">${n.state.toUpperCase()}</div>
+      </div>
+      <div class="metric">
+        <div class="label">Context window used</div>
+        <div class="value mono">${n.tokens}</div>
+        <div class="bar"><div class="bar-fill ${isErr?'error':''}" style="width:${n.tokenPct}%"></div></div>
+      </div>
+      <div class="metric"><div class="label">Budget spent</div><div class="value mono ${isErr?'error':''}">${n.cost}</div></div>
+      <div class="metric">
+        <div class="label">Live prompt summary</div>
+        <div class="prompt-box">${n.prompt}</div>
+      </div>
+    `;
+  } else { // cloud node
+    const isErr = n.trend && n.trend.includes('trending');
+    body = `
+      <div class="metric">
+        <div class="label">CPU utilization</div>
+        <div class="value ${isErr?'error':''}">${n.cpu}</div>
+        <div class="bar"><div class="bar-fill ${isErr?'error':''}" style="width:${n.cpuPct}%"></div></div>
+      </div>
+      <div class="metric"><div class="label">Memory allocation</div><div class="value mono">${n.mem}</div></div>
+      <div class="metric"><div class="label">Active instances</div><div class="value mono ${isErr?'error':''}">${n.instances}</div></div>
+      <div class="metric"><div class="label">Traffic split</div><div class="value mono">${n.traffic}</div></div>
+      <div class="metric"><div class="label">Cost trend</div><div class="value ${isErr?'error':''}">${n.trend}</div></div>
+    `;
+  }
+  document.getElementById('pBody').innerHTML = body;
+  document.getElementById('panel').classList.add('open');
+}
+function closePanel(){ document.getElementById('panel').classList.remove('open'); }
+
+/* ============================================================
+   MODE SWITCH: Live Map <-> Blueprint Mode
+   ============================================================ */
+function setMode(mode){
+  document.getElementById('modeLive').classList.toggle('active', mode==='live');
+  document.getElementById('modeBlueprint').classList.toggle('active', mode==='blueprint');
+  document.getElementById('liveView').style.display = mode==='live' ? 'block' : 'none';
+  document.getElementById('blueprintView').style.display = mode==='blueprint' ? 'block' : 'none';
+  closePanel();
+}
+
+/* ============================================================
+   BLUEPRINT MODE (Feature 3): click canvas -> sketch a node ->
+   "send" it to guide an agent. This is a mockup of the intended
+   interaction, not a real code-generation pipeline.
+   ============================================================ */
+let draftCount = 0;
+function placeDraftNode(e){
+  if(e.target.closest('.draft-node')) return; // don't re-place on top of existing node
+  draftCount++;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+  const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+
+  const el = document.createElement('div');
+  el.className = 'draft-node';
+  el.style.left = xPct + '%';
+  el.style.top = yPct + '%';
+  el.style.transform = 'translate(-50%,-50%)';
+  el.onclick = (ev) => ev.stopPropagation();
+  el.innerHTML = `
+    <div class="title">Draft Node #${draftCount}</div>
+    <div class="sub">Sketch: "Add SLA-breach escalation step"</div>
+    <button class="send-btn" onclick="sendToAgent(this)">Send to Agent →</button>
+  `;
+  document.getElementById('blueprintLayer').appendChild(el);
+}
+
+function sendToAgent(btn){
+  const card = btn.closest('.draft-node');
+  card.querySelector('.send-btn').outerHTML = `<div class="sub mono" style="color:var(--status-exec); margin-top:8px;">→ Routed to Ticket Router Agent</div>`;
+  showToast('Blueprint sent — Ticket Router Agent is now guided to implement "SLA-breach escalation".');
+}
+
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(()=> t.classList.remove('show'), 3600);
+}
+
+// initial render on page load
+render();
+</script>
+</body>
+</html>
